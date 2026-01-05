@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>磁磚計畫小工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f8fafc; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        .canvas-bg {
+            background-color: #e2e8f0;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        .panel { background: white; border-radius: 16px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; }
+        input[type="range"] { height: 6px; -webkit-appearance: none; background: #cbd5e1; border-radius: 3px; cursor: pointer; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; background: #2563eb; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        .tab-active { border-bottom: 4px solid #2563eb; color: #1e40af; font-weight: 800; background-color: #eff6ff; }
+        .scroll-custom::-webkit-scrollbar { width: 6px; }
+        .scroll-custom::-webkit-scrollbar-track { background: #f1f5f9; }
+        .scroll-custom::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        #mainCanvas { cursor: crosshair; transition: transform 0.2s ease; }
+        .stat-card { transition: transform 0.2s; }
+        .stat-card:hover { transform: translateY(-2px); }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-[1600px] mx-auto">
+        <header class="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-8 gap-6">
+            <div>
+                <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">磁磚計畫小工具</h1>
+                <p class="text-slate-500 mt-1 font-medium text-sm">Tile Layout & Waste Management Toolkit v3.3</p>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-4">
+                <!-- 外加損耗設定 -->
+                <div class="bg-white px-5 py-2 rounded-2xl border-2 border-slate-200 flex items-center gap-4 shadow-sm hover:border-blue-300 transition-colors">
+                    <div class="flex flex-col">
+                        <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest text-right">Extra</span>
+                        <label class="text-[13px] font-bold text-slate-700">外加損耗</label>
+                    </div>
+                    <div class="flex items-center bg-blue-50 px-3 py-1 rounded-xl border border-blue-100">
+                        <input type="number" id="custom-loss-rate" value="0" step="0.5" min="0" 
+                               class="w-12 text-center font-black text-blue-700 bg-transparent outline-none text-xl" 
+                               oninput="updateAll()">
+                        <span class="font-bold text-blue-400 ml-1 text-sm">%</span>
+                    </div>
+                </div>
+
+                <!-- 頂部數據看板 (地/壁損耗分開) -->
+                <div class="bg-slate-900 text-white px-6 py-3 rounded-2xl shadow-xl flex items-center gap-6 border-b-4 border-blue-600">
+                    <div class="flex flex-col">
+                        <p class="text-[10px] opacity-70 font-bold uppercase tracking-widest text-blue-400">預估地磚</p>
+                        <p class="text-2xl font-black tabular-nums"><span id="grand-floor-count">0</span> <small class="text-xs font-normal text-slate-500 ml-1">PCS</small></p>
+                        <p class="text-[11px] font-bold text-blue-400">損耗: <span id="header-floor-loss">0.0</span>%</p>
+                    </div>
+                    <div class="w-px h-12 bg-white/10"></div>
+                    <div class="flex flex-col">
+                        <p class="text-[10px] opacity-70 font-bold uppercase tracking-widest text-emerald-400">預估壁磚</p>
+                        <p class="text-2xl font-black tabular-nums"><span id="grand-wall-count">0</span> <small class="text-xs font-normal text-slate-500 ml-1">PCS</small></p>
+                        <p class="text-[11px] font-bold text-emerald-400">損耗: <span id="header-wall-loss">0.0</span>%</p>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <!-- 左側控制面板 -->
+            <div class="lg:col-span-3 space-y-6">
+                <div class="panel p-6">
+                    <div class="flex justify-between items-center mb-4 border-b pb-3">
+                        <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-blue-500" fill="currentColor" viewBox="0 0 20 20"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"></path></svg>
+                            空間輪廓 (cm)
+                        </h3>
+                        <button onclick="addPoint()" class="bg-blue-50 text-blue-600 px-3 py-1 rounded-full text-xs font-bold hover:bg-blue-100 transition-colors">+ 新增頂點</button>
+                    </div>
+                    <div id="points-container" class="space-y-3 max-h-[300px] overflow-y-auto pr-2 scroll-custom"></div>
+                </div>
+
+                <div class="panel p-6">
+                    <h3 class="font-bold text-slate-800 mb-5 border-b pb-3 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-emerald-500" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M11.3 1.047a1 1 0 01.894.447l6 12c.297.594.297 1.284 0 1.878l-6 12a1 1 0 01-1.788 0l-6-12a1.001 1.001 0 010-1.878l6-12a1 1 0 01.894-.447z" clip-rule="evenodd"></path></svg>
+                        磁磚規格
+                    </h3>
+                    <div class="space-y-5">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="col-span-2 text-[11px] font-bold text-slate-400 uppercase tracking-tighter">地磚尺寸 (L x W)</div>
+                            <input type="number" id="tile-f-w" value="60" class="w-full border-2 border-slate-100 rounded-xl px-4 py-2 focus:border-blue-500 outline-none transition-all" oninput="updateAll()">
+                            <input type="number" id="tile-f-h" value="60" class="w-full border-2 border-slate-100 rounded-xl px-4 py-2 focus:border-blue-500 outline-none transition-all" oninput="updateAll()">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 uppercase mb-2">地磚鋪設工法</label>
+                            <select id="tile-style" class="w-full border-2 border-slate-100 rounded-xl px-4 py-2 outline-none bg-slate-50 font-medium" onchange="updateAll()">
+                                <option value="grid">標準十字縫 (Grid)</option>
+                                <option value="stagger">1/2 交錯縫 (Staggered)</option>
+                            </select>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="col-span-2 text-[11px] font-bold text-slate-400 uppercase tracking-tighter">壁磚尺寸 (W x H)</div>
+                            <input type="number" id="tile-w-w" value="30" class="w-full border-2 border-slate-100 rounded-xl px-4 py-2 focus:border-emerald-500 outline-none transition-all" oninput="updateAll()">
+                            <input type="number" id="tile-w-h" value="60" class="w-full border-2 border-slate-100 rounded-xl px-4 py-2 focus:border-emerald-500 outline-none transition-all" oninput="updateAll()">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 uppercase mb-2">牆面總高度 (cm)</label>
+                            <input type="number" id="wall-height" value="240" class="w-full border-2 border-slate-100 rounded-xl px-4 py-2 focus:border-emerald-500 outline-none transition-all" oninput="updateAll()">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel p-6 bg-slate-50/50">
+                    <h3 class="font-bold text-slate-800 mb-5 border-b pb-3 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-orange-500" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0L7.226 8.441a1 1 0 01-.598.665l-5.32 1.732c-1.554.506-1.554 2.708 0 3.213l5.32 1.732a1 1 0 01.598.665l1.284 5.271c.38 1.56 2.6 1.56 2.98 0l1.284-5.271a1 1 0 01.598-.665l5.32-1.732c1.554-.506 1.554-2.708 0-3.213l-5.32-1.732a1 1 0 01-.598-.665L11.49 3.17z" clip-rule="evenodd"></path></svg>
+                        計畫微調
+                    </h3>
+                    <div class="space-y-6">
+                        <div class="flex items-center justify-between">
+                            <label for="show-index" class="text-sm font-semibold text-slate-600">顯示裁切編號</label>
+                            <input type="checkbox" id="show-index" checked onchange="updateAll()" class="w-5 h-5 accent-blue-600">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] font-bold text-slate-400 mb-2 uppercase">基準點水平位移 <span id="val-ox" class="text-blue-600">0cm</span></div>
+                            <input type="range" id="offset-x" min="-100" max="100" value="0" class="w-full" oninput="updateAll()">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] font-bold text-slate-400 mb-2 uppercase">基準點垂直位移 <span id="val-oy" class="text-blue-600">0cm</span></div>
+                            <input type="range" id="offset-y" min="-100" max="100" value="0" class="w-full" oninput="updateAll()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側內容區 -->
+            <div class="lg:col-span-9 space-y-6">
+                <div class="flex border-b border-slate-200 overflow-x-auto bg-white rounded-t-2xl px-2 gap-1" id="tabs-header"></div>
+
+                <div class="panel p-8 canvas-bg min-h-[650px] flex flex-col items-center justify-center relative overflow-hidden">
+                    <div id="view-title" class="absolute top-6 left-6 text-slate-800 font-extrabold bg-white/90 backdrop-blur-md px-6 py-2 rounded-2xl shadow-sm border border-white">地坪平面圖</div>
+                    <canvas id="mainCanvas" class="shadow-2xl bg-white rounded-lg"></canvas>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="panel p-5 border-l-8 border-blue-500 stat-card">
+                        <p id="label-area" class="text-[11px] font-bold text-slate-400 uppercase">當前視圖面積</p>
+                        <p class="text-2xl font-black text-slate-800 mt-1"><span id="stat-area">0</span> <small class="text-sm font-medium">m²</small></p>
+                        <div class="mt-2 pt-2 border-t border-slate-100 flex flex-col gap-1">
+                            <p class="text-[10px] text-slate-500 flex justify-between">
+                                <span id="label-theo">物理理論片數 (面積/單片):</span> 
+                                <span id="stat-theoretical" class="font-bold text-blue-600">0</span>
+                            </p>
+                        </div>
+                    </div>
+                    <div class="panel p-5 border-l-8 border-emerald-500 stat-card">
+                        <div>
+                            <p id="label-actual" class="text-[11px] font-bold text-slate-400 uppercase">圖面規劃所需</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="stat-count" class="text-3xl font-black text-slate-800">0</span>
+                                <small class="text-sm font-bold text-slate-500">片</small>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-slate-100 flex flex-col gap-1">
+                            <p class="text-[10px] text-slate-500 flex justify-between"><span>整片磁磚:</span> <span id="stat-full" class="font-bold">0</span></p>
+                            <p class="text-[10px] text-orange-500 flex justify-between font-bold"><span>裁切半片 (≤50%):</span> <span id="stat-half" class="font-bold">0</span></p>
+                        </div>
+                    </div>
+                    <div class="panel p-5 bg-slate-900 text-white rounded-2xl stat-card">
+                        <p class="text-[11px] font-bold text-slate-400/60 uppercase tracking-widest">損耗計算說明</p>
+                        <div class="mt-3 space-y-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-2 h-2 rounded-full bg-orange-400"></div>
+                                <p class="text-[11px] text-slate-300">總損耗 = (圖面規劃所需 / 理論面積片數) - 1 + 外加損耗</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-2 h-2 rounded-full bg-blue-400"></div>
+                                <p class="text-[11px] text-slate-300">裁切後剩餘面積 ≤ 50% 以「半片」計入圖面需求</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 尺寸修改 Modal -->
+    <div id="input-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center z-50">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl w-80 transform transition-all border border-slate-100">
+            <h4 class="font-extrabold text-xl mb-2 text-slate-800">修改尺寸</h4>
+            <p class="text-sm text-slate-500 mb-6">輸入邊長長度 (單位: 公分)</p>
+            <input type="number" id="modal-input" class="w-full border-2 border-blue-100 bg-blue-50/30 rounded-2xl px-5 py-4 mb-6 outline-none focus:border-blue-500 text-2xl font-bold text-center" placeholder="0">
+            <div class="flex gap-3">
+                <button onclick="closeModal()" class="flex-1 py-3 text-slate-500 font-bold hover:bg-slate-50 rounded-xl transition-colors">取消</button>
+                <button onclick="confirmEdgeEdit()" class="flex-1 py-3 bg-blue-600 text-white font-bold rounded-xl shadow-lg shadow-blue-200 hover:bg-blue-700 transition-colors">儲存變更</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let points = [
+            {x: 0, y: 0}, {x: 400, y: 0}, {x: 400, y: 300},
+            {x: 200, y: 300}, {x: 200, y: 500}, {x: 0, y: 500}
+        ];
+
+        let activeTab = 'floor';
+        let edgeLabels = []; 
+        let editingEdgeIdx = -1;
+
+        function initUI() {
+            const container = document.getElementById('points-container');
+            container.innerHTML = '';
+            points.forEach((p, i) => {
+                const div = document.createElement('div');
+                div.className = 'group flex gap-2 items-center text-[13px] p-2 bg-slate-50 rounded-xl hover:bg-white border border-transparent hover:border-slate-200 transition-all';
+                div.innerHTML = `
+                    <span class="w-8 h-8 flex items-center justify-center bg-slate-200 text-slate-600 rounded-lg font-bold text-xs">${i+1}</span>
+                    <div class="flex-1 flex gap-2">
+                        <div class="flex-1 relative">
+                            <span class="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-slate-300">X</span>
+                            <input type="number" value="${Math.round(p.x)}" class="w-full bg-white border border-slate-100 rounded-lg pl-5 pr-2 py-1 outline-none focus:border-blue-400 text-center" onchange="editPoint(${i}, 'x', this.value)">
+                        </div>
+                        <div class="flex-1 relative">
+                            <span class="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-slate-300">Y</span>
+                            <input type="number" value="${Math.round(p.y)}" class="w-full bg-white border border-slate-100 rounded-lg pl-5 pr-2 py-1 outline-none focus:border-blue-400 text-center" onchange="editPoint(${i}, 'y', this.value)">
+                        </div>
+                    </div>
+                    <button onclick="removePoint(${i})" class="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all px-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    </button>
+                `;
+                container.appendChild(div);
+            });
+            updateTabs();
+        }
+
+        function updateTabs() {
+            const header = document.getElementById('tabs-header');
+            let html = `<button onclick="switchTab('floor')" class="px-8 py-4 transition-all whitespace-nowrap text-sm font-bold ${activeTab === 'floor' ? 'tab-active rounded-t-xl' : 'text-slate-400 hover:text-slate-600'}">地坪規劃</button>`;
+            for (let i = 0; i < points.length; i++) {
+                html += `<button onclick="switchTab(${i})" class="px-6 py-4 transition-all whitespace-nowrap text-sm font-bold ${activeTab === i ? 'tab-active rounded-t-xl' : 'text-slate-400 hover:text-slate-600'}">牆面 ${i+1}</button>`;
+            }
+            header.innerHTML = html;
+        }
+
+        function switchTab(id) {
+            activeTab = id;
+            const title = document.getElementById('view-title');
+            title.innerText = (id === 'floor') ? '地坪平面圖' : `牆面 ${id + 1} 展開圖`;
+            
+            document.getElementById('label-area').innerText = (id === 'floor') ? '地坪淨面積' : '當前牆面面積';
+            document.getElementById('label-theo').innerText = (id === 'floor') ? '地坪理論片數:' : '當前牆理論片數:';
+            document.getElementById('label-actual').innerText = (id === 'floor') ? '圖面規劃所需 (地)' : '圖面規劃所需 (壁)';
+
+            updateTabs();
+            updateAll();
+        }
+
+        function editPoint(idx, axis, val) {
+            points[idx][axis] = parseFloat(val) || 0;
+            updateAll();
+        }
+
+        function addPoint() {
+            const last = points[points.length - 1];
+            points.push({x: last.x + 100, y: last.y});
+            initUI();
+            updateAll();
+        }
+
+        function removePoint(idx) {
+            if (points.length <= 3) return;
+            points.splice(idx, 1);
+            if (activeTab >= points.length) activeTab = 'floor';
+            initUI();
+            updateAll();
+        }
+
+        function analyzeTileStats(ratio) {
+            if (ratio <= 0.005) return { contribution: 0, isFull: false, isHalf: false };
+            if (ratio <= 0.5) return { contribution: 0.5, isFull: false, isHalf: true };
+            return { contribution: 1.0, isFull: true, isHalf: false };
+        }
+
+        function updateAll() {
+            const tfw = parseFloat(document.getElementById('tile-f-w').value) || 1;
+            const tfh = parseFloat(document.getElementById('tile-f-h').value) || 1;
+            const tww = parseFloat(document.getElementById('tile-w-w').value) || 1;
+            const twh = parseFloat(document.getElementById('tile-w-h').value) || 1;
+            const wallH = parseFloat(document.getElementById('wall-height').value) || 1;
+            const style = document.getElementById('tile-style').value;
+            const showIdx = document.getElementById('show-index').checked;
+            const extraLossRate = (parseFloat(document.getElementById('custom-loss-rate').value) || 0);
+            
+            const ox = parseFloat(document.getElementById('offset-x').value);
+            const oy = parseFloat(document.getElementById('offset-y').value);
+            
+            document.getElementById('val-ox').innerText = ox + 'cm';
+            document.getElementById('val-oy').innerText = oy + 'cm';
+
+            const minX = Math.min(...points.map(p => p.x));
+            const maxX = Math.max(...points.map(p => p.x));
+            const minY = Math.min(...points.map(p => p.y));
+            const maxY = Math.max(...points.map(p => p.y));
+            const polyW = maxX - minX, polyH = maxY - minY;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 當前視圖統計
+            if (activeTab === 'floor') {
+                const stats = drawFloorView(polyW, polyH, minX, minY, maxX, maxY, tfw, tfh, ox, oy, style, showIdx);
+                const actualCountCeil = Math.ceil(stats.total);
+                document.getElementById('stat-count').innerText = actualCountCeil;
+                document.getElementById('stat-full').innerText = stats.full;
+                document.getElementById('stat-half').innerText = stats.half;
+                
+                const areaM2 = calculatePolyArea(points) / 10000;
+                const tileAreaM2 = (tfw * tfh) / 10000;
+                const theoreticalCount = areaM2 / tileAreaM2;
+                document.getElementById('stat-theoretical').innerText = theoreticalCount.toFixed(2);
+                document.getElementById('stat-area').innerText = areaM2.toFixed(2);
+            } else {
+                const pA = points[activeTab];
+                const pB = points[(activeTab + 1) % points.length];
+                const edgeLen = Math.sqrt(Math.pow(pB.x - pA.x, 2) + Math.pow(pB.y - pA.y, 2));
+                const wallArea = (edgeLen * wallH) / 10000;
+                const tileArea = (tww * twh) / 10000;
+                const theoreticalCount = wallArea / tileArea;
+                
+                const stats = calculateWallStats(edgeLen, wallH, tww, twh, ox, oy);
+                drawWallView(edgeLen, wallH, tww, twh, ox, oy, showIdx);
+
+                document.getElementById('stat-count').innerText = Math.ceil(stats.total);
+                document.getElementById('stat-area').innerText = wallArea.toFixed(2);
+                document.getElementById('stat-theoretical').innerText = theoreticalCount.toFixed(2);
+                document.getElementById('stat-full').innerText = stats.full;
+                document.getElementById('stat-half').innerText = stats.half;
+            }
+
+            // 全局看板統計
+            calculateGrandTotals(tfw, tfh, tww, twh, wallH, ox, oy, style, extraLossRate);
+        }
+
+        function calculateWallStats(w, h, tw, th, offX, offY) {
+            let total = 0, full = 0, half = 0;
+            const startX = (offX % tw) - tw;
+            const startY = (offY % th) - th;
+            for (let y = startY; y < h + th; y += th) {
+                for (let x = startX; x < w + tw; x += tw) {
+                    const iw = Math.max(0, Math.min(x + tw, w) - Math.max(x, 0));
+                    const ih = Math.max(0, Math.min(y + th, h) - Math.max(y, 0));
+                    const ratio = (iw * ih) / (tw * th);
+                    const stats = analyzeTileStats(ratio);
+                    total += stats.contribution;
+                    if (stats.isFull) full++;
+                    if (stats.isHalf) half++;
+                }
+            }
+            return { total, full, half };
+        }
+
+        function drawFloorView(polyW, polyH, minX, minY, maxX, maxY, tw, th, offX, offY, style, showIdx) {
+            const padding = 100;
+            const scale = Math.min((canvas.parentNode.clientWidth - padding) / polyW, 500 / polyH, 1.0);
+            canvas.width = polyW * scale + padding;
+            canvas.height = polyH * scale + padding;
+            const tx = (padding/2) - minX * scale, ty = (padding/2) - minY * scale;
+
+            ctx.save();
+            ctx.translate(tx, ty);
+
+            const path = new Path2D();
+            points.forEach((p, i) => {
+                if (i === 0) path.moveTo(p.x * scale, p.y * scale);
+                else path.lineTo(p.x * scale, p.y * scale);
+            });
+            path.closePath();
+
+            ctx.fillStyle = '#fdfdfd';
+            ctx.fill(path);
+            
+            let totalPieces = 0, fullCount = 0, halfCount = 0, tileIdx = 1;
+
+            for (let y = minY - th; y < maxY + th; y += th) {
+                const rowShift = (style === 'stagger' && Math.round((y-minY)/th) % 2 !== 0) ? tw/2 : 0;
+                for (let x = minX - tw; x < maxX + tw; x += tw) {
+                    const bx = x + offX + rowShift;
+                    const by = y + offY;
+                    const intersectArea = getIntersectArea(bx, by, tw, th, points);
+                    const ratio = intersectArea / (tw * th);
+                    const stats = analyzeTileStats(ratio);
+
+                    if (stats.contribution > 0) {
+                        totalPieces += stats.contribution;
+                        if (stats.isFull) fullCount++;
+                        if (stats.isHalf) halfCount++;
+                        
+                        ctx.beginPath();
+                        ctx.rect(bx * scale, by * scale, tw * scale, th * scale);
+                        ctx.strokeStyle = stats.isHalf ? 'rgba(249, 115, 22, 0.2)' : '#e2e8f0';
+                        ctx.lineWidth = 1;
+                        ctx.stroke();
+
+                        if (ratio < 0.98) {
+                            ctx.fillStyle = stats.isHalf ? 'rgba(249, 115, 22, 0.08)' : 'rgba(37, 99, 235, 0.04)';
+                            ctx.fill();
+                        }
+
+                        if (showIdx) {
+                            ctx.fillStyle = stats.isHalf ? '#f97316' : '#94a3b8';
+                            ctx.font = `bold ${Math.max(8, 10 * scale)}px Inter`;
+                            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                            ctx.fillText(tileIdx, (bx + tw/2) * scale, (by + th/2) * scale);
+                        }
+                        tileIdx++;
+                    }
+                }
+            }
+
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 4;
+            ctx.lineJoin = 'round';
+            ctx.stroke(path);
+
+            edgeLabels = [];
+            points.forEach((p, i) => {
+                const nextIdx = (i + 1) % points.length;
+                const p2 = points[nextIdx];
+                const dist = Math.sqrt(Math.pow(p2.x - p.x, 2) + Math.pow(p2.y - p.y, 2));
+                const midX = (p.x + p2.x) / 2, midY = (p.y + p2.y) / 2;
+                const labelTxt = `${Math.round(dist)}`;
+                ctx.font = 'bold 12px Inter';
+                const tw_txt = ctx.measureText(labelTxt).width;
+                const lw = tw_txt + 14, lh = 20;
+                const lx = midX * scale - lw/2, ly = midY * scale - lh/2;
+                edgeLabels.push({ idx: i, val: dist, rectX: lx + tx, rectY: ly + ty, rectW: lw, rectH: lh });
+
+                ctx.fillStyle = '#2563eb';
+                ctx.beginPath();
+                if(ctx.roundRect) ctx.roundRect(lx, ly, lw, lh, 6); else ctx.rect(lx, ly, lw, lh);
+                ctx.fill();
+                ctx.fillStyle = 'white';
+                ctx.fillText(labelTxt, midX * scale, midY * scale + 4);
+            });
+            ctx.restore();
+            return { total: totalPieces, full: fullCount, half: halfCount };
+        }
+
+        function drawWallView(w, h, tw, th, offX, offY, showIdx) {
+            const padding = 100;
+            const scale = Math.min((canvas.parentNode.clientWidth - padding) / w, 450 / h, 1.0);
+            canvas.width = w * scale + padding;
+            canvas.height = h * scale + padding;
+            
+            ctx.save();
+            ctx.translate(padding/2, padding/2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w * scale, h * scale);
+
+            let tileIdx = 1;
+            const startX = (offX % tw) - tw;
+            const startY = (offY % th) - th;
+
+            for (let y = startY; y < h + th; y += th) {
+                for (let x = startX; x < w + tw; x += tw) {
+                    const iw = Math.max(0, Math.min(x + tw, w) - Math.max(x, 0));
+                    const ih = Math.max(0, Math.min(y + th, h) - Math.max(y, 0));
+                    const ratio = (iw * ih) / (tw * th);
+                    const stats = analyzeTileStats(ratio);
+
+                    if (stats.contribution > 0.001) {
+                        ctx.strokeStyle = stats.isHalf ? 'rgba(249, 115, 22, 0.15)' : '#f1f5f9';
+                        ctx.strokeRect(x * scale, y * scale, tw * scale, th * scale);
+                        if (ratio < 0.98) {
+                            ctx.fillStyle = stats.isHalf ? 'rgba(249, 115, 22, 0.05)' : 'rgba(16, 185, 129, 0.04)';
+                            ctx.fillRect(x * scale, y * scale, tw * scale, th * scale);
+                        }
+                        if (showIdx) {
+                            ctx.fillStyle = stats.isHalf ? '#f97316' : '#cbd5e1';
+                            ctx.font = 'bold 9px Inter';
+                            ctx.textAlign = 'center';
+                            ctx.fillText(tileIdx, (x + tw/2) * scale, (y + th/2) * scale + 4);
+                        }
+                        tileIdx++;
+                    }
+                }
+            }
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(0, 0, w * scale, h * scale);
+            ctx.restore();
+        }
+
+        function isPointInPoly(pt, poly) {
+            let isInside = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                if (((poly[i].y > pt.y) !== (poly[j].y > pt.y)) &&
+                    (pt.x < (poly[j].x - poly[i].x) * (pt.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)) {
+                    isInside = !isInside;
+                }
+            }
+            return isInside;
+        }
+
+        function getIntersectArea(tx, ty, tw, th, poly) {
+            let insideCount = 0;
+            const samples = 6; 
+            for (let i = 0; i < samples; i++) {
+                for (let j = 0; j < samples; j++) {
+                    const px = tx + (tw / samples) * (i + 0.5);
+                    const py = ty + (th / samples) * (j + 0.5);
+                    if (isPointInPoly({x: px, y: py}, poly)) insideCount++;
+                }
+            }
+            return (insideCount / (samples * samples)) * (tw * th);
+        }
+
+        function calculateGrandTotals(tfw, tfh, tww, twh, wallH, offX, offY, style, extraRate) {
+            const minX = Math.min(...points.map(p => p.x)), maxX = Math.max(...points.map(p => p.x));
+            const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y));
+            
+            // 地磚全局
+            let fActualTotalRaw = 0;
+            for (let y = minY - tfh; y < maxY + tfh; y += tfh) {
+                const rowOff = (style === 'stagger' && Math.round((y-minY)/tfh)%2!==0) ? tfw/2 : 0;
+                for (let x = minX - tfw; x < maxX + tfw; x += tfw) {
+                    const ratio = getIntersectArea(x + offX + rowOff, y + offY, tfw, tfh, points) / (tfw*tfh);
+                    if (ratio > 0.005) fActualTotalRaw += (ratio <= 0.5 ? 0.5 : 1.0);
+                }
+            }
+            const floorAreaM2 = calculatePolyArea(points) / 10000;
+            const floorTheo = floorAreaM2 / ((tfw*tfh)/10000);
+            const floorActualCeil = Math.ceil(fActualTotalRaw);
+            const floorPlanLoss = floorTheo > 0 ? (floorActualCeil/floorTheo - 1)*100 : 0;
+            
+            // 壁磚全局
+            let wActualTotalRaw = 0;
+            let wTheoTotal = 0;
+            for (let i = 0; i < points.length; i++) {
+                const p1 = points[i], p2 = points[(i + 1) % points.length];
+                const w = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2));
+                const wallArea = (w * wallH) / 10000;
+                wTheoTotal += wallArea / ((tww * twh) / 10000);
+                const s = calculateWallStats(w, wallH, tww, twh, offX, offY);
+                wActualTotalRaw += s.total;
+            }
+            const wallActualCeil = Math.ceil(wActualTotalRaw);
+            const wallPlanLoss = wTheoTotal > 0 ? (wallActualCeil/wTheoTotal - 1)*100 : 0;
+
+            const extraLoss = extraRate / 100;
+            
+            // 更新看板
+            document.getElementById('grand-floor-count').innerText = Math.ceil(floorActualCeil * (1 + extraLoss));
+            document.getElementById('header-floor-loss').innerText = (Math.max(0, floorPlanLoss) + extraRate).toFixed(1);
+            
+            document.getElementById('grand-wall-count').innerText = Math.ceil(wallActualCeil * (1 + extraLoss));
+            document.getElementById('header-wall-loss').innerText = (Math.max(0, wallPlanLoss) + extraRate).toFixed(1);
+        }
+
+        function calculatePolyArea(poly) {
+            let area = 0;
+            for (let i = 0; i < poly.length; i++) {
+                let j = (i + 1) % poly.length;
+                area += poly[i].x * poly[j].y - poly[j].x * poly[i].y;
+            }
+            return Math.abs(area / 2);
+        }
+
+        function openModal(idx, currentVal) {
+            editingEdgeIdx = idx;
+            const modal = document.getElementById('input-modal');
+            const input = document.getElementById('modal-input');
+            input.value = Math.round(currentVal);
+            modal.classList.remove('hidden');
+            setTimeout(() => input.focus(), 100);
+            input.select();
+        }
+        function closeModal() { document.getElementById('input-modal').classList.add('hidden'); }
+        function confirmEdgeEdit() {
+            const val = document.getElementById('modal-input').value;
+            if (editingEdgeIdx !== -1) {
+                const p1 = points[editingEdgeIdx], p2 = points[(editingEdgeIdx + 1) % points.length];
+                const dx = p2.x - p1.x, dy = p2.y - p1.y;
+                const oldLen = Math.sqrt(dx*dx + dy*dy);
+                if (oldLen > 0) {
+                    const factor = parseFloat(val) / oldLen;
+                    const sx = dx * (factor - 1), sy = dy * (factor - 1);
+                    for (let i = editingEdgeIdx + 1; i < points.length; i++) {
+                        points[i].x += sx; points[i].y += sy;
+                    }
+                }
+                initUI(); updateAll();
+            }
+            closeModal();
+        }
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+            for (const label of edgeLabels) {
+                if (cx >= label.rectX && cx <= label.rectX + label.rectW && cy >= label.rectY && cy <= label.rectY + label.rectH) {
+                    openModal(label.idx, label.val); return;
+                }
+            }
+        });
+
+        window.onload = () => { initUI(); updateAll(); };
+    </script>
+</body>
+</html>
